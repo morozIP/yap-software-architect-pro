@@ -1,0 +1,205 @@
+﻿openapi: 3.0.0
+info:
+  title: Warmhouse Device Service API
+  description: |
+    API для домена управления устройствами (Device Management Domain). 
+    Отвечает за регистрацию, управление метаданными (хранятся в PostgreSQL) и асинхронную отправку команд.
+  version: 1.0.0
+servers:
+  - url: /api/v1
+    description: Device Service Base URL
+
+paths:
+
+  /devices:
+    post:
+      tags:
+        - Devices
+      summary: Регистрирует новое устройство (Онбординг)
+      operationId: registerDevice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterDeviceRequestDto'
+      responses:
+        '201':
+          description: Устройство успешно зарегистрировано. Возвращает UUID нового устройства.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceResponseDto'
+        '400':
+          description: Неверный запрос или конфликт (например, дубликат serial_number).
+
+  /devices/{deviceId}:
+    get:
+      tags:
+        - Devices
+      summary: Получает метаданные и текущий статус устройства.
+      operationId: getDevice
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Уникальный ID устройства (UUID).
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceResponseDto'
+        '404':
+          description: Устройство не найдено.
+
+  /devices/{deviceId}/command:
+    post:
+      tags:
+        - Commands
+      summary: Отправляет асинхронную команду устройству через Message Broker.
+      description: |
+        Команда сохраняется в БД (согласно ER-диаграмме) и публикуется в очередь. 
+        Возвращает 202 Accepted, подтверждая, что команда принята к исполнению, но не её выполнение.
+      operationId: sendCommand
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: ID устройства, которому адресована команда.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendCommandRequestDto'
+      responses:
+        '202':
+          description: Команда принята в очередь для асинхронного исполнения.
+        '404':
+          description: Устройство не найдено.
+
+  /houses/{houseId}/devices:
+    get:
+      tags:
+        - Houses
+      summary: Получает список всех устройств, привязанных к дому.
+      operationId: getDevicesByHouse
+      parameters:
+        - name: houseId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: ID дома, к которому привязаны устройства.
+      responses:
+        '200':
+          description: Успешный ответ со списком устройств.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceListResponseDto'
+        '404':
+          description: Дом не найден.
+
+components:
+  schemas:
+
+    RegisterDeviceRequestDto:
+      type: object
+      properties:
+        serialNumber:
+          type: string
+          description: Уникальный заводской серийный номер.
+          example: 'SN-WH-0001'
+        deviceTypeId:
+          type: string
+          description: ID типа устройства (соответствует модели/протоколу).
+          example: 'THERMOSTAT-V1'
+        roomId:
+          type: string
+          format: uuid
+          description: ID комнаты, куда привязывается устройство (FK на Room).
+          example: '123e4567-e89b-12d3-a456-426614174000'
+      required:
+        - serialNumber
+        - deviceTypeId
+        - roomId
+
+    SendCommandRequestDto:
+      type: object
+      description: Содержимое команды для публикации в Message Broker.
+      properties:
+        commandType:
+          type: string
+          description: Тип команды (соответствует полю 'type' в ER-диаграмме Command).
+          example: 'SET_TEMP'
+        payload:
+          type: object
+          description: JSON-содержимое команды (соответствует полю 'payload' в ER-диаграмме Command).
+          example:
+            target_temperature: 25.5
+            unit: "C"
+      required:
+        - commandType
+        - payload
+
+    DeviceResponseDto:
+      type: object
+      description: Полная информация об устройстве, включая текущий статус.
+      properties:
+        deviceId:
+          type: string
+          format: uuid
+          description: Уникальный ID устройства (UUID PK).
+          example: 'd9b3a0c1-f2e1-4c3d-8b9a-0123456789ab'
+        serialNumber:
+          type: string
+        status:
+          type: string
+          description: Текущий статус ("ONLINE", "OFFLINE").
+          example: 'ONLINE'
+        currentValue:
+          type: string
+          description: Последнее известное значение, установленное на устройстве.
+          example: '22.0'
+        registeredAt:
+          type: string
+          format: date-time
+        lastSeen:
+          type: string
+          format: date-time
+
+    DeviceInfo:
+      type: object
+      description: Сокращенная информация об устройстве для списка.
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: Имя устройства, заданное пользователем (например, 'Термостат в гостиной').
+        model:
+          type: string
+          description: Модель устройства (из Partner Entity).
+
+    DeviceListResponseDto:
+      type: object
+      properties:
+        houseId:
+          type: string
+          format: uuid
+          description: ID дома.
+        devices:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceInfo'
