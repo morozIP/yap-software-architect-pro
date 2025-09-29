@@ -21,6 +21,16 @@ out/
 /vendor/
 /coverage/
 
+# .NET
+bin/
+obj/
+*.user
+*.suo
+*.sln.docstates
+*.csproj.user
+*.vbproj.user
+.vs/
+
 # Git LFS
 *.lfs*
 
@@ -33,7 +43,6 @@ out/
 *.pid
 
 # Результаты сборки
-bin/
 build/
 dist/
 artifacts/
